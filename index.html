@@ -1332,14 +1332,39 @@ DEF.forEach(p=>{if(SKU_OLD[p.sku])p.sku=SKU_OLD[p.sku]});
 const SIZES=['40','41','42','43','44'];
 const SKU_CODE={'Rumput Asli':'RA','Rumput Sintetis':'RS','Futsal':'FL'};
 const skuCode=c=>SKU_CODE[c]||'RA';
-const vsku=(p,v)=>'SPT-'+skuCode(p&&p.cat)+'-'+v;
-const skuAll=c=>SIZES.map(n=>'SPT-'+skuCode(c)+'-'+n);
-const skuTxt=(p,v)=>v?vsku(p,v):('SPT-'+skuCode(p&&p.cat)+'-'+SIZES[0]+' \u2013 '+SIZES[SIZES.length-1]);
+/* kode merk: huruf pertama merk (Striker -> S); kalau bentrok dengan merk lain dipanjangkan (Terra -> TE). Disimpan supaya tidak berubah */
+function skuBr(brand){
+  const k=String(brand||'').trim().toLowerCase();if(!k)return 'X';
+  let m={};try{m=SITE.skuB||(SITE.skuB={})}catch(e){}
+  if(m[k])return m[k];
+  let ch=false;
+  const all=[];try{P.forEach(x=>{const b=String((x&&x.brand)||'').trim().toLowerCase();if(b&&all.indexOf(b)<0)all.push(b)})}catch(e){}
+  if(all.indexOf(k)<0)all.push(k);
+  Object.keys(m).forEach(q=>{if(all.indexOf(q)<0){delete m[q];ch=true}});
+  all.forEach(b=>{if(m[b])return;
+    const used=Object.keys(m).map(q=>m[q]),L=b.normalize('NFD').replace(/[^a-z0-9]/g,'').toUpperCase()||'X';
+    let c='';for(let n=1;n<=L.length&&!c;n++){const t=L.slice(0,n);if(used.indexOf(t)<0)c=t}
+    if(!c){let d=2;while(used.indexOf(L+d)>=0)d++;c=L+d}
+    m[b]=c;ch=true});
+  if(ch){try{siteSave()}catch(e){}}
+  return m[k]||'X'}
+const vsku=(p,v)=>'SPT'+skuBr(p&&p.brand)+'-'+skuCode(p&&p.cat)+'-'+v;
+const skuAll=(c,b)=>SIZES.map(n=>'SPT'+skuBr(b)+'-'+skuCode(c)+'-'+n);
+const skuTxt=(p,v)=>v?vsku(p,v):('SPT'+skuBr(p&&p.brand)+'-'+skuCode(p&&p.cat)+'-'+SIZES[0]+' \u2013 '+SIZES[SIZES.length-1]);
 function splitStock(tot){tot=Math.max(0,Math.floor(+tot)||0);const n=SIZES.length,b=Math.floor(tot/n),r=tot%n;return SIZES.map((_,i)=>b+(i<r?1:0))}
 const SZ_FIX=[[/Ukuran \d+ sampai \d+/g,'Ukuran 40 sampai 44'],[/Sizes \d+ to \d+/g,'Sizes 40 to 44'],[/\u5c3a\u7801 \d+ \u81f3 \d+/g,'\u5c3a\u7801 40 \u81f3 44']];
 const szTxt=x=>{if(typeof x!=='string')return x;SZ_FIX.forEach(f=>{x=x.replace(f[0],f[1])});return x};
+/* merk sepatu asli sesuai jenis sepatunya (hanya produk bawaan yang merknya belum diubah admin) */
+const BR_OLD={101:'Striker',102:'Striker',103:'Velocity',104:'Titan',105:'Terra',106:'Terra',107:'Rapid',108:'Arena',109:'Arena',110:'Court',111:'Junior',112:'Junior'};
+const BR_NEW={101:'Nike',102:'Adidas',103:'Puma',104:'Mizuno',105:'Adidas',106:'Nike',107:'Specs',108:'Specs',109:'Ortuseight',110:'Mizuno',111:'Joma',112:'Joma'};
+function rebrand(p){
+  const ob=BR_OLD[p.id],nb=BR_NEW[p.id];
+  if(ob&&p.brand===ob){p.brand=nb;
+    if(typeof p.name==='string'&&p.name.indexOf(ob)===0&&p.name.indexOf(nb+' ')!==0){p.name=nb+' '+p.name;delete p.ne;delete p.nz;
+      if(p.tr&&typeof p.tr==='object')Object.keys(p.tr).forEach(l=>{const o=p.tr[l];if(o&&typeof o.n==='string'&&o.n.indexOf(nb+' ')!==0)o.n=nb+' '+o.n})}}}
 function normSizes(p){
   if(!p||typeof p!=='object')return p;
+  rebrand(p);
   const L=p.opts&&p.opts.list;
   const ok=L&&L.length===SIZES.length&&SIZES.every((n,i)=>L[i]&&L[i][0]===n&&typeof L[i][3]==='number');
   if(!ok){
@@ -1352,6 +1377,7 @@ function normSizes(p){
   ['d','de','dz'].forEach(k=>{if(typeof p[k]==='string')p[k]=szTxt(p[k])});
   if(p.tr&&typeof p.tr==='object')Object.keys(p.tr).forEach(l=>{const o=p.tr[l];if(o&&typeof o==='object')Object.keys(o).forEach(k=>{if(typeof o[k]==='string')o[k]=szTxt(o[k])})});
   return p}
+DEF.forEach(p=>{const nb=BR_NEW[p.id],o=PTR[p.sku];if(nb&&o)['en','zh'].forEach(l=>{if(Array.isArray(o[l])&&o[l][0]&&o[l][0].indexOf(nb+' ')!==0)o[l][0]=nb+' '+o[l][0]})});
 DEF.forEach(normSizes);Object.keys(PTR).forEach(k=>{const o=PTR[k];if(o)Object.keys(o).forEach(l=>{if(Array.isArray(o[l]))o[l]=o[l].map(szTxt)})});
 const DEFN={};DEF.forEach(p=>DEFN[p.sku]=[p.name,p.d]);
 const OTR={'Bola Sepak (Size 5)':{en:'Football (Size 5)',zh:'足球（5号）'},'Bola Futsal (Size 4)':{en:'Futsal Ball (Size 4)',zh:'五人制足球（4号）'}};
@@ -1429,7 +1455,7 @@ async function backfillTr(){
 const catName=c=>{const k='c'+c,v=(SITE.tx&&SITE.tx[lang]&&SITE.tx[lang][k])??(I[lang]&&I[lang][k])??I.id[k];if(v!==undefined)return v;const e=SITE.ctr&&SITE.ctr[c];if(e){if(e.s===lang)return c;if(e[lang])return e[lang]}return trL(c,(e&&e.s)||'id')};
 function pname(p){if(!p)return'?';if(lang==='en'&&p.ne)return p.ne;if(lang==='zh'&&p.nz)return p.nz;const d=DEFN[p.sku],x=PTR[p.sku],s0=p.src||'id';if(lang!=='id'&&d&&x&&x[lang]&&d[0]===p.name)return x[lang][0];if(lang===s0)return p.name;const e=p.tr&&p.tr[lang];if(e&&e.sn===p.name&&e.n)return e.n;return trL(p.name,s0)}
 function pdesc(p){if(!p.d)return t('newProdDesc');if(lang==='en'&&p.de)return p.de;if(lang==='zh'&&p.dz)return p.dz;const d=DEFN[p.sku],x=PTR[p.sku],ds=p.dsrc||p.src||'id';if(lang!=='id'&&d&&x&&x[lang]&&d[1]===p.d)return x[lang][1];if(lang===ds)return p.d;const e=p.tr&&p.tr[lang];if(e&&e.sd===p.d&&e.d)return e.d;return trL(p.d,ds)}
-const stLbl=s=>t({Diproses:'stProc',Dikirim:'stShip',Selesai:'stDone'}[s]||'stProc');
+const stLbl=s=>t({Diproses:'stProc',Dikirim:'stShip',Tiba:'stArr',Selesai:'stDone'}[s]||'stProc');
 const PAYN={'Transfer Bank':'pTB','E-Wallet':'pEW','COD':'pCOD'};
 const payName=m=>PAYN[m]?t(PAYN[m]):m;
 const cnT=n=>String(n).replace('Reguler',({id:'Reguler',en:'Regular',zh:'普通'}[lang]||'Reguler'));
@@ -1674,7 +1700,7 @@ function renderKatalog(){
 }
 const nz=s=>String(s).toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/[^a-z0-9\u4e00-\u9fff\s]/g,' ').split(/\s+/).filter(Boolean);
 /* cocok pada NAMA (semua bahasa), KATEGORI, SKU - deskripsi tidak ikut dicari */
-function matchQ(p,q){const hay=[p.name,pname(p),p.ne||'',p.nz||'',...Object.values(p.tr||{}).map(x=>(x&&x.n)||''),p.cat,catName(p.cat),catFull(p.cat),p.brand||'',p.sku,skuAll(p.cat).join(' ')].join(' '),w=nz(hay),h=hay.toLowerCase();return q.every(k=>w.some(x=>x.startsWith(k))||(/[\u4e00-\u9fff]/.test(k)&&h.includes(k)))}
+function matchQ(p,q){const hay=[p.name,pname(p),p.ne||'',p.nz||'',...Object.values(p.tr||{}).map(x=>(x&&x.n)||''),p.cat,catName(p.cat),catFull(p.cat),p.brand||'',p.sku,skuAll(p.cat,p.brand).join(' ')].join(' '),w=nz(hay),h=hay.toLowerCase();return q.every(k=>w.some(x=>x.startsWith(k))||(/[\u4e00-\u9fff]/.test(k)&&h.includes(k)))}
 function doSearch(){catF='all';show('katalog')}
 function liveSearch(){catF='all';if(curView!=='katalog')show('katalog');else renderKatalog()}
 function renderAll(){renderHome();renderKatalog();renderCart();if(['admin','ship','acc','rpt','recap'].includes(curView))renderAdmin();if(curView==='orders')renderOrders();if(curView==='stockin')renderStockIn()}
@@ -1721,8 +1747,8 @@ function renderVarPics(){const box=$('eVarImgs');if(!box)return;const nm=varName
 async function varPicAdd(i,inp){const n=varNames()[i],f=inp.files[0];if(!n||!f)return;try{VIMG[n]=await readImg(f,640)}catch(e){}inp.value='';renderVarPics()}
 function varPicDel(i){const n=varNames()[i];if(n)delete VIMG[n];renderVarPics()}
 function updSkuHint(id){
-  if(id==='ecat'){const sk=$('esku'),ec=$('ecat');if(!sk||!ec)return;sk.value=skuAll(ec.value).join(', ')}
-  else{const h=$('nSkuHint'),c=$('nc');if(h&&c)h.textContent=t('skuAuto')+': '+skuAll(c.value).join(', ')}}
+  if(id==='ecat'){const sk=$('esku'),ec=$('ecat'),eb=$('ebrand'),p=P.find(x=>x.id===+$('eid').value);if(!sk||!ec)return;sk.value=skuAll(ec.value,(eb&&eb.value.trim())||(p&&p.brand)||'').join(', ')}
+  else{const h=$('nSkuHint'),c=$('nc'),b=$('nbr');if(h&&c)h.textContent=t('skuAuto')+': '+skuAll(c.value,b?b.value:'').join(', ')}}
 Object.assign(I.id,{"photoHint":"Foto pertama = foto utama. Bisa lebih dari 1 (maks. 6) untuk sudut/pov lain. Klik ★ untuk jadikan utama, × untuk hapus.","photoMain":"Utama","photoMax":"Maksimal 6 foto per produk","skuAuto":"SKU otomatis"});
 Object.assign(I.en,{"photoHint":"First photo = main photo. You can add more than one (max 6) for other angles. Click ★ to set as main, × to remove.","photoMain":"Main","photoMax":"Maximum 6 photos per product","skuAuto":"Auto SKU"});
 Object.assign(I.zh,{"photoHint":"第一张为主图。可添加多张（最多6张）展示不同角度。点击 ★ 设为主图，× 删除。","photoMain":"主图","photoMax":"每个商品最多6张照片","skuAuto":"自动 SKU"});
@@ -2238,7 +2264,7 @@ function renderAdmin(){fillCatSelects();backfillTr();
   const lb=$('aLowBox');lb.classList.toggle('hid',!low.length);
   lb.innerHTML=low.length?`<i class="fa-solid fa-triangle-exclamation mr-2"></i>${fm(t('lowAlert'),low.length)}: <b>${low.map(p=>esc(pname(p))).join(', ')}</b>`:'';
   $('aTable').innerHTML=admProds().map(p=>{const m=minStock(p),isLow=p.stock<m;return `<tr><td class="p-3 font-semibold text-orange-600 whitespace-nowrap">${esc(skuTxt(p))}</td><td class="p-3"><img src="${src(p)}" alt="" class="inline w-9 h-9 object-contain mr-2 bg-white border rounded">${esc(pname(p))}</td><td class="p-3">${Rp(p.price)}</td><td class="p-3"><span class="px-2 py-0.5 rounded-full text-xs font-semibold ${p.stock<=0?'bg-red-100 text-red-700':isLow?'bg-yellow-100 text-yellow-700':'bg-green-100 text-green-700'}">${p.stock}</span>${p.opts&&p.opts.list.some(x=>typeof x[3]==='number')?`<div class="text-[10px] text-slate-400 mt-1">${p.opts.list.map(x=>esc(otr(x[0]))+': '+x[3]).join(' · ')}</div>`:''}</td><td class="p-3 font-semibold">${m}${typeof p.min==='number'?'':` <span class="text-[10px] font-normal text-slate-400">(${t('autoL')})</span>`}</td><td class="p-3">${isLow?`<span class="px-2 py-0.5 rounded-full text-xs font-semibold bg-red-100 text-red-700">${t('below')}</span><button onclick="openRestock(${p.id})" class="block mt-1 text-xs bg-orange-500 hover:bg-orange-600 text-white font-bold px-2.5 py-1 rounded-lg"><i class="fa-solid fa-truck-ramp-box mr-1"></i>${t('restock')}</button>`:`<span class="px-2 py-0.5 rounded-full text-xs font-semibold bg-green-100 text-green-700">${t('stockOk')}</span>`}</td><td class="p-3 text-right whitespace-nowrap"><button onclick="editProduct(${p.id})" title="Edit" class="text-blue-600 hover:text-blue-800 mr-3"><i class="fa-solid fa-pen-to-square"></i></button><button onclick="delProduct(${p.id})" title="${t('del')}" class="text-red-500 hover:text-red-700"><i class="fa-solid fa-trash"></i></button></td></tr>`}).join('');
-  $('oTable').innerHTML=orders.length?orders.map((o,i)=>!shipOk(o)?'':`<tr><td class="p-3 font-semibold text-orange-600">${esc(o.id)}</td><td class="p-3">${fmtD(o.date)}</td><td class="p-3">${esc(o.name)}<div class="text-xs text-orange-600 max-w-xs">${ordItems(o).join(', ')}</div><div class="text-xs text-slate-400 max-w-xs">${esc(o.addr||'')}</div><div class="text-xs text-slate-500">${esc(cNameK(o))}${o.voucher?' · '+esc(o.voucher):''}</div></td><td class="p-3">${Rp(o.total)}</td><td class="p-3">${esc(payName(o.pay))}</td><td class="p-3">${o.status==='Selesai'?`<span class="px-3 py-1 rounded-full text-xs font-semibold bg-green-100 text-green-700"><i class="fa-solid fa-lock mr-1"></i>${stLbl('Selesai')}</span><div class="text-[10px] text-slate-400 mt-1">${t('doneByBuyer')}</div><div class="text-[10px] text-slate-500">${esc(fmtT(finTs(o)))}</div>`:`<span class="px-2 py-0.5 rounded-full text-xs font-semibold bg-blue-100 text-blue-700">${stLbl(o.status)}</span><button onclick="setStatus(${i})" class="block mt-1 text-xs text-orange-600 font-semibold hover:underline">${stLbl(o.status)} \u2192 ${stLbl(o.status==='Diproses'?'Dikirim':'Diproses')}</button>${o.status==='Dikirim'?`<div class="text-[11px] text-slate-600 mt-1">${t('resi')}: <b>${esc(o.resi||'-')}</b></div><button onclick="openResi(${i})" class="mt-1 text-xs bg-green-500 hover:bg-green-600 text-white font-bold px-2.5 py-1 rounded-lg"><i class="fa-brands fa-whatsapp mr-1"></i>${t('rsiBtn')}</button>`:''}`}</td></tr>`).join(''):`<tr><td colspan="6" class="p-6 text-center text-slate-400">${t('empty')}</td></tr>`;
+  $('oTable').innerHTML=orders.length?orders.map((o,i)=>!shipOk(o)?'':`<tr><td class="p-3 font-semibold text-orange-600">${esc(o.id)}</td><td class="p-3">${fmtD(o.date)}</td><td class="p-3">${esc(o.name)}<div class="text-xs text-orange-600 max-w-xs">${ordItems(o).join(', ')}</div><div class="text-xs text-slate-400 max-w-xs">${esc(o.addr||'')}</div><div class="text-xs text-slate-500">${esc(cNameK(o))}${o.voucher?' · '+esc(o.voucher):''}</div></td><td class="p-3">${Rp(o.total)}</td><td class="p-3">${esc(payName(o.pay))}</td><td class="p-3">${o.status==='Selesai'?`<span class="px-3 py-1 rounded-full text-xs font-semibold bg-green-100 text-green-700"><i class="fa-solid fa-lock mr-1"></i>${stLbl('Selesai')}</span><div class="text-[10px] text-slate-400 mt-1">${o.doneBy==='auto'?t('doneAuto'):t('doneByBuyer')}</div><div class="text-[10px] text-slate-500">${esc(fmtT(finTs(o)))}</div>`:`<span class="px-2 py-0.5 rounded-full text-xs font-semibold bg-blue-100 text-blue-700">${stLbl(o.status)}</span><button onclick="setStatus(${i})" class="block mt-1 text-xs text-orange-600 font-semibold hover:underline">${stLbl(o.status)} \u2192 ${stLbl(o.status==='Diproses'?'Dikirim':'Diproses')}</button>${o.status==='Dikirim'?`<div class="text-[11px] text-slate-600 mt-1">${t('resi')}: <b>${esc(o.resi||'-')}</b></div><button onclick="openResi(${i})" class="mt-1 text-xs bg-green-500 hover:bg-green-600 text-white font-bold px-2.5 py-1 rounded-lg"><i class="fa-brands fa-whatsapp mr-1"></i>${t('rsiBtn')}</button>${arrAdm(o,i)}`:''}`}</td></tr>`).join(''):`<tr><td colspan="6" class="p-6 text-center text-slate-400">${t('empty')}</td></tr>`;
   renderCust();renderRpt();renderPromoCtl();
 }
 const mkResi=o=>((o.ship||'GRD').replace(/[^A-Za-z]/g,'').slice(0,3)||'GRD').toUpperCase()+String(Date.now()).slice(-8)+Math.floor(1000+Math.random()*9000);
@@ -2292,7 +2318,7 @@ function trkCard(o){
   ${mapHTML}
   <div class="text-sm"><p class="lbl mb-1">${t('ordDetail')}</p><ul class="space-y-1">${items}</ul></div>
   <div><p class="lbl mb-1">${t('ordHistory')}</p><div class="text-xs text-slate-500 space-y-0.5">${(o.log||[{s:o.status,t:o.date}]).slice().reverse().map(l=>`<p><b class="text-slate-700">${esc(stLbl(l.s))}</b> \u00b7 ${esc(fmtT(l.t))}</p>`).join('')}</div></div>
-  ${fin}</div></div>`}
+  ${arrNote(o)}${fin}</div></div>`}
 
 /* ============ DATA PELANGGAN + IZIN AKSES DETAIL ============ */
 const accOf=u=>ACC.filter(r=>r.user===u).sort((a,b)=>b.ts-a.ts)[0]||null;
@@ -2336,7 +2362,7 @@ function sendRestock(via){const p=RS&&P.find(x=>x.id===RS.id);if(!p)return;
   let w=$('rsW').value.replace(/\D/g,'');if(w.startsWith('0'))w='62'+w.slice(1);
   if(via==='email'&&!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(e))return toast(t('rsNeed'));
   if(via==='wa'&&w.length<8)return toast(t('rsNeed'));
-  const msg=`Halo ${n||'Bapak/Ibu'}, kami dari Garuda Store (Jl. Pemuda No. 23 A, Maros) ingin memesan ulang:\n\n\u2022 Produk: ${p.name}\n\u2022 SKU: ${skuAll(p.cat).join(', ')}\n\u2022 Jumlah: ${q} pcs\n\u2022 Stok saat ini: ${p.stock} pcs (minimum ${minStock(p)} pcs)\n${note?'\u2022 Catatan: '+note+'\n':''}\nMohon konfirmasi ketersediaan, harga, dan estimasi pengiriman. Terima kasih.\n\nGaruda Store \u2013 WA 0895801321630`;
+  const msg=`Halo ${n||'Bapak/Ibu'}, kami dari Garuda Store (Jl. Pemuda No. 23 A, Maros) ingin memesan ulang:\n\n\u2022 Produk: ${p.name}\n\u2022 SKU: ${skuAll(p.cat,p.brand).join(', ')}\n\u2022 Jumlah: ${q} pcs\n\u2022 Stok saat ini: ${p.stock} pcs (minimum ${minStock(p)} pcs)\n${note?'\u2022 Catatan: '+note+'\n':''}\nMohon konfirmasi ketersediaan, harga, dan estimasi pengiriman. Terima kasih.\n\nGaruda Store \u2013 WA 0895801321630`;
   p.sup={n,e,w:$('rsW').value.trim()};sv('products6',P);
   addNotif('fa-truck-ramp-box',{f:'restockN',a:[p.id,q,n||(via==='email'?e:w)]});toast(t('rsSent'));closeM('m-restock');
   if(via==='email')window.location.href='mailto:'+encodeURIComponent(e).replace('%40','@')+'?subject='+encodeURIComponent('Pemesanan Ulang: '+p.name)+'&body='+encodeURIComponent(msg);
@@ -2367,7 +2393,7 @@ function ordCard(o,adm){
   <div class="grid md:grid-cols-2 gap-4 text-sm"><div><p class="lbl mb-1">${t('ordDetail')}</p><ul class="space-y-1">${items}</ul><p translate="no" class="text-xs text-slate-500 mt-2">${esc(o.addr||'')}</p></div>
   <div class="space-y-1">${row(t('subtotal'),Rp(o.sub||0))}${row(t('shipFee'),o.ongkir?Rp(o.ongkir):t('free'))}${row(t('adminFee'),Rp(o.admin||0))}${o.ins?row(t('insFee'),Rp(o.ins)):''}${o.disc?row(t('vcDisc')+(o.voucher?' ('+esc(o.voucher)+')':''),'-'+Rp(o.disc)):''}<div class="flex justify-between font-extrabold pt-1 border-t"><span>${t('total')}</span><span class="text-orange-600">${Rp(o.total)}</span></div>${o.pay!=='COD'?`<p class="text-right"><span class="inline-block px-3 py-0.5 rounded-full text-xs font-extrabold tracking-widest bg-green-100 text-green-700"><i class="fa-solid fa-circle-check mr-1"></i>${t('paid')}</span></p>`:''}<p class="text-xs text-slate-500">${esc(payName(o.pay))}</p></div></div>
   <div><p class="lbl mb-1">${t('ordHistory')}</p><div class="text-xs text-slate-500 space-y-0.5">${(o.log||[{s:o.status,t:o.date}]).slice().reverse().map(l=>`<p><b class="text-slate-700">${esc(stLbl(l.s))}</b> \u00b7 ${esc(fmtT(l.t))}</p>`).join('')}</div></div>
-  ${adm?'':(o.status==='Dikirim'?`<button onclick="finishOrder('${esc(o.id)}')" class="w-full bg-green-500 hover:bg-green-600 text-white font-bold py-2.5 rounded-xl"><i class="fa-solid fa-circle-check mr-1"></i>${t('recvBtn')}</button>`:o.status==='Diproses'?`<p class="text-xs text-slate-400 text-center">${t('recvWait')}</p>`:'')}</div></div>`}
+  ${adm?'':arrNote(o)}${adm?'':(o.status==='Dikirim'?`<button onclick="finishOrder('${esc(o.id)}')" class="w-full bg-green-500 hover:bg-green-600 text-white font-bold py-2.5 rounded-xl"><i class="fa-solid fa-circle-check mr-1"></i>${t('recvBtn')}</button>`:o.status==='Diproses'?`<p class="text-xs text-slate-400 text-center">${t('recvWait')}</p>`:'')}</div></div>`}
 function renderOrders(){mapsClear();const adm=session&&session.role==='admin',L=orders.filter(o=>adm||(session&&session.role==='user'&&ownsO(o)));
   const gst=!adm&&!(session&&session.role==='user');
   $('ordNote').className=gst?'rounded-xl border border-orange-300 bg-orange-50 text-slate-700 text-sm px-4 py-3 space-y-1':'text-sm text-slate-500';
@@ -2434,12 +2460,12 @@ async function addProduct(e){
   const sku=nextSku(cat,brand,true);
   const sp=splitStock($('ns').value);P.push({id,sku,brand,name:$('np').value,cat,price:+$('nh').value,old:0,stock:sp.reduce((a,b)=>a+b,0),opts:{l:'sizeIndo',list:SIZES.map((n,i)=>[n,0,null,sp[i]])},sold:0,img:pl[0]||'noimg',imgs:pl.slice(1),d:'',src:lang,ts:Date.now()});
   try{sv('products6',P)}catch(x){}
-  const nm=$('np').value;e.target.reset();PIC.n=[];renderPics('n');fillBrandList();updSkuHint('nc');renderAll();toast(t('prodAdded')+' ('+skuAll(cat).join(', ')+')');addNotif('fa-wand-magic-sparkles',{f:'newProd',a:[nm]});transAndSave(P.find(x=>x.id===id));
+  const nm=$('np').value;e.target.reset();PIC.n=[];renderPics('n');fillBrandList();updSkuHint('nc');renderAll();toast(t('prodAdded')+' ('+skuAll(cat,brand).join(', ')+')');addNotif('fa-wand-magic-sparkles',{f:'newProd',a:[nm]});transAndSave(P.find(x=>x.id===id));
 }
 function readImg(f,mx){mx=mx||480;return new Promise((ok,no)=>{const r=new FileReader();r.onload=()=>{const im=new Image();im.onload=()=>{const s=Math.min(1,mx/Math.max(im.width,im.height)),c=document.createElement('canvas');c.width=im.width*s;c.height=im.height*s;c.getContext('2d').drawImage(im,0,0,c.width,c.height);ok(c.toDataURL('image/jpeg',.8))};im.onerror=no;im.src=r.result};r.onerror=no;r.readAsDataURL(f)})}
 function editProduct(id){
   const p=P.find(x=>x.id===id);if(!p)return;
-  $('eid').value=id;$('esku').value=skuAll(p.cat).join(', ');$('ename').value=p.name;fillCatSelects();$('ecat').value=p.cat;$('ebrand').value=p.brand||'';$('eprice').value=p.price;$('eold').value=p.old||0;$('estock').value=p.stock;$('edesc').value=p.d||'';$('eopts').value=p.opts?p.opts.list.map(x=>typeof x[3]==='number'?x[0]+'='+x[3]:x[0]).join(', '):'';$('estock').disabled=!!(p.opts&&p.opts.list.some(x=>typeof x[3]==='number'));$('ef').value='';PIC.e=pics(p);renderPics('e');VIMG={};if(p.opts)p.opts.list.forEach(x=>{if(x[2])VIMG[x[0]]=x[2]});renderVarPics();$('esku').dataset.auto='1';
+  $('eid').value=id;$('esku').value=skuAll(p.cat,p.brand).join(', ');$('ename').value=p.name;fillCatSelects();$('ecat').value=p.cat;$('ebrand').value=p.brand||'';$('eprice').value=p.price;$('eold').value=p.old||0;$('estock').value=p.stock;$('edesc').value=p.d||'';$('eopts').value=p.opts?p.opts.list.map(x=>typeof x[3]==='number'?x[0]+'='+x[3]:x[0]).join(', '):'';$('estock').disabled=!!(p.opts&&p.opts.list.some(x=>typeof x[3]==='number'));$('ef').value='';PIC.e=pics(p);renderPics('e');VIMG={};if(p.opts)p.opts.list.forEach(x=>{if(x[2])VIMG[x[0]]=x[2]});renderVarPics();$('esku').dataset.auto='1';
   $('emin').value=typeof p.min==='number'?p.min:'';
   openM('m-edit');
 }
@@ -2541,7 +2567,7 @@ function renderSitePanel(){const m=$('sBody');if(!m)return;const used=c=>P.filte
   <div><p class="lbl">Gambar di katalog</p><select onchange="SITE.fit=this.value;siteSave();applySite()" class="inp"><option value="cover" ${SITE.fit!=='contain'?'selected':''}>Penuh dan rapi (dipotong pas ke card)</option><option value="contain" ${SITE.fit==='contain'?'selected':''}>Utuh (tidak dipotong, ada ruang kosong)</option></select>
   <p class="text-xs text-slate-500 mt-2">Foto produk ditambah atau diganti lewat Dashboard Admin: form Tambah Produk dan tombol edit di tabel produk.</p></div>
   <div><p class="lbl">Kategori produk</p><div class="flex flex-wrap gap-2 mt-2">${CAT_TREE.map(g=>`<span class="px-3 py-1 rounded-full border bg-slate-50 text-xs font-semibold">${esc(grpName(g.k))}${g.subs.length>1?': '+g.subs.map(c=>esc(catName(c))+' <span class="text-slate-400">('+used(c)+')</span>').join(' · '):' <span class="text-slate-400">('+used(g.subs[0])+')</span>'}</span>`).join('')}</div>
-  <p class="text-xs text-slate-500 mt-2">Kategori dikunci hanya 2: Sepak Bola (Rumput Asli &amp; Rumput Sintetis) dan Futsal. SKU per ukuran (40-44): SPT-RA-40 (Rumput Asli), SPT-RS-40 (Rumput Sintetis), SPT-FL-40 (Futsal).</p></div>
+  <p class="text-xs text-slate-500 mt-2">Kategori dikunci hanya 2: Sepak Bola (Rumput Asli &amp; Rumput Sintetis) dan Futsal. SKU per merk &amp; ukuran (40-44): SPT(merk)-RA-40 (Rumput Asli), SPT(merk)-RS-40 (Rumput Sintetis), SPT(merk)-FL-40 (Futsal). Contoh merk Striker: SPTS-RA-40.</p></div>
   <p class="text-xs text-slate-500">Semua perubahan tersimpan otomatis dan muncul di semua device dalam sekitar 10 detik.</p></div>`;trDom($('m-site'))}
 
 Object.assign(I.id,{
@@ -4123,5 +4149,44 @@ show=function(v){
 try{renderNotif();admSide()}catch(e){}
 </script>
 
+
+<script>
+/* ============ PAKET TIBA + SELESAI OTOMATIS (berlaku untuk akun & tamu) ============
+   Cara sistem tahu barang sudah sampai:
+   1) Pembeli (akun maupun tamu) menekan "Pesanan Diterima / Selesaikan"  -> selesai pada tanggal klik pembeli
+   2) Admin menandai "Paket Tiba" setelah cek status resi di situs kurir     -> pembeli diberi tahu
+   3) Jika pembeli tidak menekan tombol, pesanan selesai otomatis AUTO_DAYS hari setelah paket ditandai tiba
+   AUTO_DAYS = 0 untuk mematikan selesai otomatis. */
+var AUTO_DAYS=3;
+function arrAdm(o,i){
+  if(typeof o.arrTs==='number')return '<div class="text-[11px] text-green-700 font-semibold mt-1"><i class="fa-solid fa-box-open mr-1"></i>'+esc(t('arrAdmInfo').replace('{0}',fmtT(o.arrTs)))+'</div>'+(AUTO_DAYS?'<div class="text-[10px] text-slate-500">'+esc(t('autoAt').replace('{0}',fmtT(o.arrTs+AUTO_DAYS*864e5)))+'</div>':'');
+  return '<button onclick="markArrived('+i+')" class="block mt-1 text-xs bg-blue-500 hover:bg-blue-600 text-white font-bold px-2.5 py-1 rounded-lg"><i class="fa-solid fa-box-open mr-1"></i>'+esc(t('arrBtn'))+'</button>'}
+function markArrived(i){
+  var o=orders[i];if(!o||!session||session.role!=='admin'||o.status!=='Dikirim'||typeof o.arrTs==='number')return;
+  if(!confirm(t('arrConf')))return;
+  var ts=tm();o.arrTs=ts;(o.log=o.log||[]).push({s:'Tiba',t:ts});sv('orders',orders);renderAdmin();toast(o.id+': '+t('arrToast'));
+  addNotif('fa-box-open',{f:'ordStatus',a:[o.id,'Tiba']});notifyUser(o.owner,'fa-box-open',{f:'ordStatus',a:[o.id,'Tiba']})}
+function arrNote(o){
+  if(!o)return '';
+  if(o.status==='Dikirim'&&typeof o.arrTs==='number')return '<div class="rounded-xl border border-green-300 bg-green-50 text-green-800 text-sm px-4 py-3"><i class="fa-solid fa-box-open mr-1"></i><b>'+esc(t('arrNote1'))+'</b> '+esc(fmtT(o.arrTs))+(AUTO_DAYS?'<div class="text-xs mt-1">'+esc(t('arrNote2').replace('{0}',AUTO_DAYS).replace('{1}',fmtT(o.arrTs+AUTO_DAYS*864e5)))+'</div>':'')+'</div>';
+  if(o.status==='Dikirim')return '<p class="text-xs text-slate-500 text-center"><i class="fa-solid fa-circle-info mr-1"></i>'+esc(t('arrWait'))+'</p>';
+  if(o.status==='Selesai'&&o.doneBy==='auto')return '<p class="text-xs text-slate-500 text-center"><i class="fa-solid fa-robot mr-1"></i>'+esc(t('doneAuto'))+'</p>';
+  return ''}
+function autoDone(){
+  if(!AUTO_DAYS||!Array.isArray(orders))return;var now=Date.now(),ch=false;
+  orders.forEach(function(o){if(o&&o.status==='Dikirim'&&typeof o.arrTs==='number'&&now-o.arrTs>=AUTO_DAYS*864e5){
+    var d=tm();o.status='Selesai';o.doneTs=d;o.doneBy='auto';(o.log=o.log||[]).push({s:'Selesai',t:d});ch=true;
+    try{addNotif('fa-circle-check',{f:'ordStatus',a:[o.id,'Selesai']});notifyUser(o.owner,'fa-circle-check',{f:'ordStatus',a:[o.id,'Selesai']})}catch(e){}}});
+  if(ch){sv('orders',orders);try{renderOrders()}catch(e){}try{if(session&&session.role==='admin')renderAdmin()}catch(e){}}}
+Object.assign(I.id,{stArr:"Paket Tiba",arrBtn:"Tandai Paket Tiba",arrConf:"Tandai paket ini sudah tiba di pembeli? Pastikan status di situs kurir (cek No. Resi) sudah Diterima/Delivered.",arrToast:"Paket ditandai tiba",arrAdmInfo:"Paket tiba: {0}",autoAt:"Otomatis selesai: {0}",arrNote1:"Paket sudah tiba pada",arrNote2:"Silakan cek barangnya lalu tekan Pesanan Diterima. Jika tidak ada konfirmasi, pesanan selesai otomatis dalam {0} hari ({1}).",arrWait:"Setelah paket sampai dan Anda cek, tekan tombol Pesanan Diterima / Selesaikan. Belum sampai? Tunggu atau hubungi penjual lewat WhatsApp.",doneAuto:"Diselesaikan otomatis oleh sistem",
+ ordGuest:"Cara menyelesaikan pesanan sebagai Tamu: (1) masukkan No. Resi dari WhatsApp penjual pada kolom di atas, (2) pantau status paket, (3) setelah barang sampai dan Anda cek, tekan Pesanan Diterima / Selesaikan."+(AUTO_DAYS?" Penjual juga menandai saat paket tiba; jika Anda tidak menekan tombol, pesanan selesai otomatis "+AUTO_DAYS+" hari setelah paket tiba.":"")});
+Object.assign(I.en,{stArr:"Parcel Arrived",arrBtn:"Mark Parcel Arrived",arrConf:"Mark this parcel as arrived at the buyer? Make sure the courier website (check the tracking no.) shows Delivered.",arrToast:"Parcel marked as arrived",arrAdmInfo:"Parcel arrived: {0}",autoAt:"Auto-complete: {0}",arrNote1:"Your parcel arrived on",arrNote2:"Please check your items, then press Order Received. Without confirmation the order completes automatically in {0} days ({1}).",arrWait:"Once the parcel arrives and you have checked it, press Order Received / Complete. Not there yet? Please wait or contact the seller on WhatsApp.",doneAuto:"Completed automatically by the system",
+ ordGuest:"How to complete your order as a Guest: (1) enter the tracking number from the seller's WhatsApp above, (2) follow the parcel status, (3) once the parcel arrives and you have checked it, press Order Received / Complete."+(AUTO_DAYS?" The seller also marks when the parcel arrives; if you do not press the button, the order completes automatically "+AUTO_DAYS+" days after arrival.":"")});
+Object.assign(I.zh,{stArr:"\u5305\u88f9\u5df2\u5230",arrBtn:"\u6807\u8bb0\u5305\u88f9\u5df2\u5230",arrConf:"\u786e\u8ba4\u8be5\u5305\u88f9\u5df2\u9001\u8fbe\u4e70\u5bb6\uff1f\u8bf7\u5148\u5728\u5feb\u9012\u7f51\u7ad9\uff08\u67e5\u8be2\u8fd0\u5355\u53f7\uff09\u786e\u8ba4\u5df2\u7b7e\u6536\u3002",arrToast:"\u5305\u88f9\u5df2\u6807\u8bb0\u4e3a\u5df2\u5230",arrAdmInfo:"\u5305\u88f9\u5230\u8fbe\uff1a{0}",autoAt:"\u81ea\u52a8\u5b8c\u6210\uff1a{0}",arrNote1:"\u5305\u88f9\u5df2\u4e8e\u4ee5\u4e0b\u65f6\u95f4\u5230\u8fbe",arrNote2:"\u8bf7\u68c0\u67e5\u5546\u54c1\u540e\u70b9\u51fb\u201c\u5df2\u6536\u8d27\u201d\u3002\u82e5\u65e0\u786e\u8ba4\uff0c\u8ba2\u5355\u5c06\u5728 {0} \u5929\u5185\u81ea\u52a8\u5b8c\u6210\uff08{1}\uff09\u3002",arrWait:"\u5305\u88f9\u5230\u8fbe\u5e76\u68c0\u67e5\u540e\uff0c\u8bf7\u70b9\u51fb\u201c\u5df2\u6536\u8d27 / \u5b8c\u6210\u8ba2\u5355\u201d\u3002\u8fd8\u6ca1\u5230\uff1f\u8bf7\u7b49\u5f85\u6216\u901a\u8fc7 WhatsApp \u8054\u7cfb\u5356\u5bb6\u3002",doneAuto:"\u7cfb\u7edf\u81ea\u52a8\u5b8c\u6210",
+ ordGuest:"\u8bbf\u5ba2\u5982\u4f55\u5b8c\u6210\u8ba2\u5355\uff1a(1) \u5728\u4e0a\u65b9\u8f93\u5165\u5356\u5bb6\u901a\u8fc7 WhatsApp \u53d1\u9001\u7684\u8fd0\u5355\u53f7\uff0c(2) \u67e5\u770b\u5305\u88f9\u72b6\u6001\uff0c(3) \u6536\u5230\u5e76\u68c0\u67e5\u5546\u54c1\u540e\u70b9\u51fb\u201c\u5df2\u6536\u8d27 / \u5b8c\u6210\u8ba2\u5355\u201d\u3002"+(AUTO_DAYS?"\u5305\u88f9\u5230\u8fbe\u540e\u5356\u5bb6\u4f1a\u6807\u8bb0\uff1b\u82e5\u60a8\u672a\u70b9\u51fb\u6309\u94ae\uff0c\u8ba2\u5355\u5c06\u5728\u5230\u8fbe "+AUTO_DAYS+" \u5929\u540e\u81ea\u52a8\u5b8c\u6210\u3002":"")});
+try{applyLang()}catch(e){}
+try{renderOrders()}catch(e){}
+setInterval(autoDone,60000);setTimeout(autoDone,3000);
+</script>
 </body>
 </html>
